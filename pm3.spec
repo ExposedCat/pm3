@@ -1,5 +1,5 @@
 Name:           pm3
-Version:        4.1.1
+Version:        4.1.2
 Release:        1
 Summary:        Container project manager
 
@@ -51,6 +51,10 @@ install -Dm0644 %{SOURCE2} %{buildroot}%{_userunitdir}/pm3.service
 %{_userunitdir}/pm3.service
 
 %changelog
+* Fri Dec 04 2026 Artem Prokop <artem13.prokop@gmail.com> 4.1.2-1
+- fix(service): use KillMode=process so daemon restarts do not kill containers
+  (artem13.prokop@gmail.com)
+
 * Fri Dec 04 2026 Artem Prokop <artem13.prokop@gmail.com> 4.1.1-1
 - fix(daemon): wait for user network-online and fall back to local checkout
   when autostart git pull fails (artem13.prokop@gmail.com)
