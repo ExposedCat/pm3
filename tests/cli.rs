@@ -16,6 +16,9 @@ case "$tool $*" in
   "git rev-parse --is-inside-work-tree") cat "$FAKE_DIR/git-repo" 2>/dev/null || echo true ;;
   "git rev-parse --verify HEAD") echo abc123 ;;
   "git rev-list "*) echo 2 ;;
+  "git pull "*)
+    cat "$FAKE_DIR/git-pull-output.txt" 2>/dev/null >&2
+    exit $(cat "$FAKE_DIR/git-pull-exit" 2>/dev/null || echo 0) ;;
   "git "*) ;;
   "podman ps "*) cat "$FAKE_DIR/ps.json" 2>/dev/null || echo '[]' ;;
   "podman image exists "*) ;;
@@ -385,6 +388,48 @@ fn logs_merge_services_chronologically() {
     fixture.write("logs-w2.txt", "2026-01-01T00:00:02.000000000+00:00 web two\n");
     let output = fixture.run(&["logs", "api", "--lines", "2", "--once", "--raw"]);
     assert_eq!(plain(&stdout(&output)), "project_web_2 web two\nproject_web_1 web three\n");
+}
+
+#[test]
+fn daemon_autostart_falls_back_to_local_checkout_when_git_pull_fails() {
+    let fixture = Fixture::new();
+    fixture.create("api", &fixture.project_dir(), &[]);
+    assert_success(&fixture.run(&["enable", "api"]));
+    assert_success(&fixture.run(&["git", "on", "api"]));
+    fixture.clear_calls();
+    fixture.write("git-pull-output.txt", "ssh: Could not resolve hostname github.com\n");
+    fixture.write("git-pull-exit", "128");
+
+    let mut daemon = fixture
+        .command(&["daemon"])
+        .env("PM3_API_ADDRESS", "127.0.0.1:0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut started = false;
+    while Instant::now() < deadline {
+        if fixture.calls().iter().any(|call| call == "podman-compose up -d") {
+            started = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let _ = daemon.kill();
+    let output = daemon.wait_with_output().unwrap();
+    let calls = fixture.calls();
+    assert!(started, "daemon never started project: {calls:?}\nstderr: {}", stderr(&output));
+    let pull = calls.iter().position(|call| call == "git pull --ff-only").expect("git pull");
+    let up = calls.iter().position(|call| call == "podman-compose up -d").expect("compose up");
+    assert!(pull < up, "{calls:?}");
+    assert!(
+        stderr(&output).contains("Failed to pull git for api; starting local checkout:"),
+        "stderr: {}",
+        stderr(&output)
+    );
 }
 
 #[test]

@@ -18,6 +18,7 @@ use crate::compose::startup::{ServiceState, StartupConfig};
 use crate::compose::{self, PODMAN, StartOptions};
 use crate::db::{self, Project, ServiceTable};
 use crate::error::Result;
+use crate::git;
 use crate::lifecycle::LifecycleOperation;
 use crate::process::{self, LineStream};
 use crate::term::{eprint_line, print_line};
@@ -138,7 +139,18 @@ async fn load_watcher_config(project: &Project) -> Option<StartupConfig> {
 
 async fn start_projects(ctx: Context, projects: Vec<Project>, controls: mpsc::UnboundedSender<Control>) {
     for project in projects {
-        let options = StartOptions { detached: true, track_health: false, ..StartOptions::default() };
+        if ctx.cancel.is_cancelled() {
+            return;
+        }
+        if project.git {
+            if let Err(error) = git::pull(&ctx, &project).await {
+                if ctx.cancel.is_cancelled() {
+                    return;
+                }
+                eprint_line(&format!("Failed to pull git for {}; starting local checkout: {error}", project.name));
+            }
+        }
+        let options = StartOptions { git: Some(false), detached: true, track_health: false, ..StartOptions::default() };
         if let Err(error) = compose::start(&ctx, &project, &options).await {
             eprint_line(&format!("Failed to start {}: {error}", project.name));
             let _ = controls.send(Control::StartFailed { project: project.name });
