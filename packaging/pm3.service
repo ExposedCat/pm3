@@ -6,6 +6,7 @@ After=podman-user-wait-network-online.service
 [Service]
 Type=simple
 ExecStart=/usr/bin/pm3 daemon
+KillMode=process
 Restart=on-failure
 RestartSec=5s
 
