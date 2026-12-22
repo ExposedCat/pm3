@@ -60,6 +60,7 @@ pub fn open(path: &Path) -> Result<Connection> {
             .map_err(|error| Error::failure(format!("Failed to create {}: {error}", parent.display())))?;
     }
     let mut connection = connect(path)?;
+    connection.pragma_update(None, "journal_mode", "WAL")?;
     migrate(&mut connection)?;
     Ok(connection)
 }
@@ -249,6 +250,13 @@ mod tests {
         let directory = tempdir::TempDir::new();
         let connection = open(&directory.path().join("pm3.sqlite")).unwrap();
         (directory, connection)
+    }
+
+    #[test]
+    fn enables_wal_journal_mode() {
+        let (_directory, connection) = temp_database();
+        let mode: String = connection.pragma_query_value(None, "journal_mode", |row| row.get(0)).unwrap();
+        assert_eq!(mode.to_lowercase(), "wal");
     }
 
     #[test]
