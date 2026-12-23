@@ -253,7 +253,10 @@ async fn project_details(project: &Project) -> Result<ProjectDetails> {
     names.sort_by(|left, right| compare_names(left, right));
     names.dedup();
 
-    let summary = summarize(&containers.iter().collect::<Vec<_>>(), true);
+    let mut summary = summarize(&containers.iter().collect::<Vec<_>>(), true);
+    if let Some(operation) = lifecycle::active_operation(project.id) {
+        summary.state = operation.active_state().to_owned();
+    }
     let services = names
         .into_iter()
         .map(|service| {

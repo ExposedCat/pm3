@@ -142,6 +142,13 @@ async fn start_projects(ctx: Context, projects: Vec<Project>, controls: mpsc::Un
         if ctx.cancel.is_cancelled() {
             return;
         }
+        let _lock = match crate::lifecycle::ProjectLock::acquire(&ctx, &project, LifecycleOperation::Start).await {
+            Ok(lock) => lock,
+            Err(error) => {
+                eprint_line(&format!("Failed to lock {}: {error}", project.name));
+                continue;
+            }
+        };
         if project.git {
             if let Err(error) = git::pull(&ctx, &project).await {
                 if ctx.cancel.is_cancelled() {
