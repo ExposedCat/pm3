@@ -23,7 +23,7 @@ use crate::db::Project;
 use crate::error::{Error, Result};
 use crate::process::{self, LineReader, LineStream, Output, OutputTail};
 use crate::term::{Loader, all_streams_are_terminals, eprint_line, print_line};
-use crate::{git, lifecycle, time};
+use crate::{git, time};
 
 pub const PODMAN: &str = "podman";
 pub const PODMAN_COMPOSE: &str = "podman-compose";
@@ -318,13 +318,7 @@ pub async fn summarize_projects(projects: &[Project], detailed: bool) -> Vec<Sta
             return StateSummary::invalid();
         }
         match project_containers_in(project, listing).await {
-            Ok(containers) => {
-                let mut summary = summarize(&containers.iter().collect::<Vec<_>>(), detailed);
-                if let Some(operation) = lifecycle::active_operation(project.id) {
-                    summary.state = operation.active_state().to_owned();
-                }
-                summary
-            }
+            Ok(containers) => summarize(&containers.iter().collect::<Vec<_>>(), detailed),
             Err(_) => StateSummary::invalid(),
         }
     }))
@@ -342,12 +336,12 @@ pub struct StartOptions {
     pub track_health: bool,
 }
 
-async fn build(ctx: &Context, project: &Project, no_cache: bool, track_health: bool) -> Result<()> {
+async fn build(ctx: &Context, project: &Project, no_cache: bool, run_options: RunOptions) -> Result<()> {
     let mut build_args = vec!["build".to_owned()];
     if no_cache {
         build_args.push("--no-cache".to_owned());
     }
-    run(ctx, project, build_args, RunOptions { detached: false, track_health }).await
+    run(ctx, project, build_args, run_options).await
 }
 
 pub async fn start(ctx: &Context, project: &Project, options: &StartOptions) -> Result<()> {
@@ -355,13 +349,14 @@ pub async fn start(ctx: &Context, project: &Project, options: &StartOptions) -> 
         git::pull(ctx, project).await?;
     }
 
+    let run_options = RunOptions { detached: options.detached, track_health: options.track_health };
     let mut up_args = vec!["up".to_owned(), "-d".to_owned()];
     if options.build {
-        build(ctx, project, options.no_cache, options.track_health).await?;
+        build(ctx, project, options.no_cache, run_options).await?;
         up_args.push("--force-recreate".to_owned());
     }
     up_args.extend(options.up_args.iter().cloned());
-    run(ctx, project, up_args, RunOptions { detached: options.detached, track_health: options.track_health }).await
+    run(ctx, project, up_args, run_options).await
 }
 
 pub async fn stop(ctx: &Context, project: &Project, down_args: &[String], detached: bool) -> Result<()> {
@@ -374,9 +369,10 @@ pub async fn restart(ctx: &Context, project: &Project, options: &StartOptions) -
         git::pull(ctx, project).await?;
     }
     if options.build {
-        build(ctx, project, options.no_cache, options.track_health).await?;
+        let run_options = RunOptions { detached: options.detached, track_health: options.track_health };
+        build(ctx, project, options.no_cache, run_options).await?;
     }
-    stop(ctx, project, &[], false).await?;
+    stop(ctx, project, &[], options.detached).await?;
     let mut up_args = Vec::with_capacity(options.up_args.len() + usize::from(options.build));
     if options.build {
         up_args.push("--force-recreate".to_owned());

@@ -30,10 +30,6 @@ case "$tool $*" in
   "podman-compose"*" config") cat "$FAKE_DIR/config.yaml" 2>/dev/null || echo 'services: {}' ;;
   "podman-compose"*" ps "*) cat "$FAKE_DIR/compose-ps.json" 2>/dev/null || echo '[]' ;;
   "podman-compose"*" build"*)
-    if [ -f "$FAKE_DIR/build-gate" ]; then
-      touch "$FAKE_DIR/build-started"
-      while [ -f "$FAKE_DIR/build-gate" ]; do sleep 0.05; done
-    fi
     cat "$FAKE_DIR/build-output.txt" 2>/dev/null
     exit $(cat "$FAKE_DIR/build-exit" 2>/dev/null || echo 0) ;;
   "podman-compose "*) cat "$FAKE_DIR/compose-output.txt" 2>/dev/null; exit $(cat "$FAKE_DIR/compose-exit" 2>/dev/null || echo 0) ;;
@@ -459,46 +455,6 @@ fn restart_builds_before_stopping_and_aborts_before_down_on_build_failure() {
     assert!(calls.contains(&"podman-compose build".to_owned()), "{calls:?}");
     assert!(!calls.iter().any(|call| call.contains(" down ")), "{calls:?}");
     assert!(!calls.iter().any(|call| call.contains(" up ")), "{calls:?}");
-}
-
-#[test]
-fn concurrent_lifecycle_waits_for_detached_restart_and_status_reports_restarting() {
-    let fixture = Fixture::new();
-    fixture.create("api", &fixture.project_dir(), &[]);
-    fixture.write("services.txt", "web\n");
-    fixture.write("build-gate", "hold");
-
-    assert_success(&fixture.run(&["restart", "api", "-d"]));
-
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !fixture.dir.join("build-started").exists() {
-        assert!(Instant::now() < deadline, "detached restart never reached build: {:?}", fixture.calls());
-        std::thread::sleep(Duration::from_millis(25));
-    }
-
-    let list_out = plain(&stdout(&fixture.run(&["list"])));
-    assert!(list_out.contains("api") && list_out.contains("restarting"), "{list_out}");
-    let view_out = plain(&stdout(&fixture.run(&["view", "api"])));
-    assert!(view_out.starts_with("● api - restarting"), "{view_out}");
-
-    let second = fixture.command(&["start", "api"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    std::thread::sleep(Duration::from_millis(250));
-    assert!(
-        !fixture.calls().iter().any(|call| call == "podman-compose up -d"),
-        "second start ran before detached restart finished: {:?}",
-        fixture.calls()
-    );
-
-    fs::remove_file(fixture.dir.join("build-gate")).unwrap();
-    let second_output = second.wait_with_output().unwrap();
-    assert_success(&second_output);
-
-    let calls = fixture.calls();
-    let build = calls.iter().position(|call| call == "podman-compose build").expect("build");
-    let down = calls.iter().position(|call| call == "podman-compose down --remove-orphans").expect("down");
-    let restart_up = calls.iter().position(|call| call == "podman-compose up -d --force-recreate").expect("restart up");
-    let second_up = calls.iter().position(|call| call == "podman-compose up -d").expect("second up");
-    assert!(build < down && down < restart_up && restart_up < second_up, "{calls:?}");
 }
 
 #[test]

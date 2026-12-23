@@ -300,16 +300,14 @@ pub fn startup(project: &Project) -> &'static str {
 /// Leading state keyword of a state cell such as `up (5m)`.
 fn state_keyword(value: &str) -> Option<&str> {
     let keyword = value.split_whitespace().next()?;
-    ["degraded", "down", INVALID_STATE, "restarting", "starting", "stopping", "up"]
-        .into_iter()
-        .find(|state| *state == keyword)
+    ["degraded", "down", INVALID_STATE, "starting", "stopping", "up"].into_iter().find(|state| *state == keyword)
 }
 
 fn paint_state(state: &str, text: &str) -> Option<String> {
     Some(match state_keyword(state)? {
         "down" => orange(text),
         "degraded" | "invalid" => red(text),
-        "restarting" | "starting" | "stopping" => yellow(text),
+        "starting" | "stopping" => yellow(text),
         _ => green(text),
     })
 }
@@ -375,8 +373,6 @@ fn render_project(
     let mut summary = summarize(&all, true);
     if !errors.is_empty() {
         INVALID_STATE.clone_into(&mut summary.state);
-    } else if let Some(operation) = lifecycle::active_operation(project.id) {
-        summary.state = operation.active_state().to_owned();
     }
 
     let created = if summary.created.is_empty() { String::new() } else { format!(" ({})", summary.created) };
